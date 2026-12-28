@@ -1,4 +1,4 @@
-// End-to-end check through the gateway: sign up, apply, approve, pay.
+// End-to-end check through the gateway: sign up, apply, approve, notify, pay.
 // Usage: node scripts/smoke-test.mjs [base-url]
 import assert from "node:assert/strict";
 
@@ -55,6 +55,16 @@ const { token } = (await call("POST", "/api/auth/login", { body: officer })).dat
 const approved = await call("POST", `${loan}/decision`, { token, body: decision });
 assert.equal(approved.status, 200, JSON.stringify(approved.data));
 assert.equal(approved.data.installments.length, 6);
+
+// The decision travels through Kafka to notification-service, so it arrives a moment later.
+let notes;
+for (let i = 0; i < 40; i++) {
+  notes = await call("GET", "/api/notifications", { token: customer });
+  if (notes.status === 200 && notes.data.length) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+assert.equal(notes.data?.length, 1, `one notification expected: ${JSON.stringify(notes)}`);
+assert.match(notes.data[0].message, /approved/);
 
 // Pay twice at the same moment: the version check must never let one instalment be paid by both.
 const both = await Promise.all([1, 2].map(() => call("POST", `${loan}/payments`, { token: customer })));

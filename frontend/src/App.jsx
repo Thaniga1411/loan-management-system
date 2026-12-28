@@ -5,6 +5,7 @@ import AuthPage from "./pages/AuthPage.jsx";
 import ApplyPage from "./pages/ApplyPage.jsx";
 import LoanListPage from "./pages/LoanListPage.jsx";
 import LoanPage from "./pages/LoanPage.jsx";
+import NotificationsPage from "./pages/NotificationsPage.jsx";
 
 export default function App() {
   const [session, setSession] = useState(loadSession);
@@ -37,6 +38,7 @@ export default function App() {
         <nav>
           <Link to="/">{officer ? "Applications" : "My loans"}</Link>
           {!officer && <Link to="/apply">Apply</Link>}
+          {!officer && <Link to="/notifications">Notifications</Link>}
           <span className="muted">{session.user.fullName}</span>
           <button className="plain" onClick={signOut}>Sign out</button>
         </nav>
@@ -45,6 +47,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LoanListPage officer={officer} />} />
           {!officer && <Route path="/apply" element={<ApplyPage />} />}
+          {!officer && <Route path="/notifications" element={<NotificationsPage />} />}
           <Route path="/loans/:id" element={<LoanPage officer={officer} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

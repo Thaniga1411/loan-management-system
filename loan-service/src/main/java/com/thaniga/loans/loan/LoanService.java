@@ -9,10 +9,12 @@ import com.thaniga.loans.loan.LoanDtos.Quote;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class LoanService {
@@ -22,10 +24,14 @@ public class LoanService {
 
     private final LoanRepository loans;
     private final UserClient userClient;
+    private final OutboxRepository outbox;
+    private final JsonMapper json;
 
-    public LoanService(LoanRepository loans, UserClient userClient) {
+    public LoanService(LoanRepository loans, UserClient userClient, OutboxRepository outbox, JsonMapper json) {
         this.loans = loans;
         this.userClient = userClient;
+        this.outbox = outbox;
+        this.json = json;
     }
 
     public Quote quote(LoanType type, BigDecimal amount, int months) {
@@ -80,6 +86,10 @@ public class LoanService {
         } else {
             loan.reject(officerId, request.remarks().trim());
         }
+        // Same transaction as the decision: either both are saved or neither is.
+        var event = new LoanDecided(UUID.randomUUID().toString(), loanId, loan.getCustomerId(), loan.getType(),
+                loan.getPrincipal(), request.approve(), loan.getRemarks());
+        outbox.save(new OutboxMessage(loanId.toString(), json.writeValueAsString(event)));
         return toDetail(loan);
     }
 

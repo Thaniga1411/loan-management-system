@@ -1,6 +1,7 @@
 x-service-env: &service-env
   SPRING_PROFILES_ACTIVE: mysql
   EUREKA_URL: http://discovery-server:8761/eureka/
+  KAFKA_SERVERS: kafka:9092
   JWT_SECRET: ${JWT_SECRET:?see .env.example}
   DB_USER: loans_app
   DB_PASSWORD: ${DB_PASSWORD:?see .env.example}
@@ -22,6 +23,19 @@ services:
       timeout: 5s
       retries: 30
 
+  kafka:
+    image: apache/kafka:4.1.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
   discovery-server:
     build: { context: ., args: { SERVICE: discovery-server } }
 
@@ -39,6 +53,13 @@ services:
     environment:
       <<: *service-env
       DB_URL: jdbc:mysql://mysql:3306/loans
+    depends_on: { mysql: { condition: service_healthy } }
+
+  notification-service:
+    build: { context: ., args: { SERVICE: notification-service } }
+    environment:
+      <<: *service-env
+      DB_URL: jdbc:mysql://mysql:3306/notifications
     depends_on: { mysql: { condition: service_healthy } }
 
   api-gateway:

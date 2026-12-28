@@ -8,6 +8,8 @@ spring:
     url: jdbc:h2:mem:loans;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
   jpa:
     open-in-view: false
     hibernate:
@@ -23,5 +25,6 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
 app:
+  outbox-enabled: true
   # Both services share this key. Set JWT_SECRET (32+ characters) anywhere except your own machine.
   jwt-secret: ${JWT_SECRET:local-development-only-secret-key-change-me}

@@ -7,7 +7,7 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-brightgreen)
 ![React](https://img.shields.io/badge/React-19-61DAFB)
 
-Customers calculate an EMI, apply for a loan and follow its repayment schedule. Loan officers review applications and approve or reject them.
+Customers calculate an EMI, apply for a loan and follow its repayment schedule. Loan officers review applications and approve or reject them. Each decision travels through Kafka to a service that notifies the customer.
 
 This is a learning project. The rates are samples and no real money moves.
 
@@ -17,7 +17,10 @@ This is a learning project. The rates are samples and no real money moves.
 React (Vite) ──▶ api-gateway :8080 ──┬──▶ user-service :8081 ──▶ users database
                                      │         ▲
                                      │         │ Feign (applicant's name and income)
-                                     └──▶ loan-service :8082 ──▶ loans database
+                                     ├──▶ loan-service :8082 ──▶ loans database
+                                     │         │ Kafka topic: loan-decisions
+                                     │         ▼
+                                     └──▶ notification-service :8083 ──▶ notifications database
 
             discovery-server :8761 (Eureka): the services find each other here
 ```
@@ -28,11 +31,13 @@ React (Vite) ──▶ api-gateway :8080 ──┬──▶ user-service :8081 �
 | `api-gateway` | Single entry point; routes requests to the right service |
 | `user-service` | Sign-up, login, profiles; issues JWTs |
 | `loan-service` | Quotes, applications, decisions, repayment schedules, payments |
+| `notification-service` | Listens to loan decisions on Kafka and stores customer notifications |
+| `local-kafka` | A Kafka broker for running on a laptop; Docker uses the official image |
 | `frontend` | React app for customers and loan officers |
 
 ## Run it
 
-**You need:** Java 21, Maven and Node.js 22. No database is needed, because local runs use in-memory H2. Data is cleared when you stop the services.
+**You need:** Java 21, Maven and Node.js 22. No database or Kafka install is needed, because local runs use in-memory H2 and start their own broker. Data is cleared when you stop the services.
 
 ```powershell
 git clone https://github.com/Thaniga1411/loan-management-system.git
@@ -55,6 +60,7 @@ Open http://localhost:5173. Sign up to use it as a customer, or sign in as the l
 | GET | `/api/loans/mine` | Customer | Own loans |
 | GET | `/api/loans/{id}` | Owner or officer | Details and schedule |
 | POST | `/api/loans/{id}/payments` | Owner | Pay the next instalment (demo) |
+| GET | `/api/notifications` | Signed in | Own notifications |
 | GET | `/api/loans?status=PENDING` | Officer | Review queue |
 | POST | `/api/loans/{id}/decision` | Officer | Approve or reject |
 
@@ -65,6 +71,8 @@ Swagger UI: http://localhost:8081/swagger-ui.html (users) and http://localhost:8
 - **`BigDecimal` for money.** The last instalment absorbs rounding, so each schedule repays exactly the amount borrowed.
 - **Affordability rule.** A loan can't be approved if the customer's total EMIs would pass 50% of monthly income.
 - **Optimistic locking.** If two requests change the same loan together, one succeeds and the other gets a `409`. An instalment can't be paid twice.
+- **Transactional outbox.** A decision and its event are saved in one transaction, then sent to Kafka. If Kafka is down the event waits and is sent later, so a decision is never lost.
+- **Duplicate-safe listener.** Kafka can deliver a message twice, so each event has an ID and is stored only once.
 - **One database per service.** `loan-service` asks `user-service` for applicant details through Feign instead of reading its tables. If that service is down, applying returns a `503`.
 - **Each service checks the JWT itself**, so skipping the gateway doesn't skip security.
 - **Sign-up always creates a customer.** The first officer comes from configuration.
@@ -73,7 +81,7 @@ Swagger UI: http://localhost:8081/swagger-ui.html (users) and http://localhost:8
 ## Tests
 
 ```bash
-mvn verify                    # 22 unit and API tests
+mvn verify                    # 24 unit, API and Kafka tests
 node scripts/smoke-test.mjs   # full flow against running services
 ```
 
@@ -83,7 +91,8 @@ CI also starts the full Docker Compose stack with MySQL and runs the same flow.
 
 - Refresh tokens and logout on the server
 - Late-payment fees and prepayment
-- Kafka events for loan decisions, with email notifications
+- Send the notifications by email
+- A dead-letter topic for messages that can't be read
 
 ## License
 
