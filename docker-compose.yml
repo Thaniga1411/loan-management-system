@@ -1,0 +1,56 @@
+x-service-env: &service-env
+  SPRING_PROFILES_ACTIVE: mysql
+  EUREKA_URL: http://discovery-server:8761/eureka/
+  JWT_SECRET: ${JWT_SECRET:?see .env.example}
+  DB_USER: loans_app
+  DB_PASSWORD: ${DB_PASSWORD:?see .env.example}
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?see .env.example}
+      MYSQL_USER: loans_app
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # Over TCP, so the temporary server used during first-time setup doesn't count as ready.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER -e 'use loans'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  discovery-server:
+    build: { context: ., args: { SERVICE: discovery-server } }
+
+  user-service:
+    build: { context: ., args: { SERVICE: user-service } }
+    environment:
+      <<: *service-env
+      DB_URL: jdbc:mysql://mysql:3306/users
+      OFFICER_EMAIL: ${OFFICER_EMAIL:?see .env.example}
+      OFFICER_PASSWORD: ${OFFICER_PASSWORD:?see .env.example}
+    depends_on: { mysql: { condition: service_healthy } }
+
+  loan-service:
+    build: { context: ., args: { SERVICE: loan-service } }
+    environment:
+      <<: *service-env
+      DB_URL: jdbc:mysql://mysql:3306/loans
+    depends_on: { mysql: { condition: service_healthy } }
+
+  api-gateway:
+    build: { context: ., args: { SERVICE: api-gateway } }
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+    ports: ["8080:8080"]
+
+  frontend:
+    build: ./frontend
+    ports: ["3000:80"]
+    depends_on: [api-gateway]
+
+volumes:
+  mysql-data:

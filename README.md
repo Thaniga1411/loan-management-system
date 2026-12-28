@@ -1,0 +1,90 @@
+# Loan Management System
+
+**A loan application and repayment system built with Spring Boot microservices and React.**
+
+![CI](https://github.com/Thaniga1411/loan-management-system/actions/workflows/ci.yml/badge.svg)
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-brightgreen)
+![React](https://img.shields.io/badge/React-19-61DAFB)
+
+Customers calculate an EMI, apply for a loan and follow its repayment schedule. Loan officers review applications and approve or reject them.
+
+This is a learning project. The rates are samples and no real money moves.
+
+## Architecture
+
+```
+React (Vite) ──▶ api-gateway :8080 ──┬──▶ user-service :8081 ──▶ users database
+                                     │         ▲
+                                     │         │ Feign (applicant's name and income)
+                                     └──▶ loan-service :8082 ──▶ loans database
+
+            discovery-server :8761 (Eureka): the services find each other here
+```
+
+| Module | Responsibility |
+|---|---|
+| `discovery-server` | Eureka service registry |
+| `api-gateway` | Single entry point; routes requests to the right service |
+| `user-service` | Sign-up, login, profiles; issues JWTs |
+| `loan-service` | Quotes, applications, decisions, repayment schedules, payments |
+| `frontend` | React app for customers and loan officers |
+
+## Run it
+
+**You need:** Java 21, Maven and Node.js 22. No database is needed, because local runs use in-memory H2. Data is cleared when you stop the services.
+
+```powershell
+git clone https://github.com/Thaniga1411/loan-management-system.git
+cd loan-management-system
+powershell -ExecutionPolicy Bypass -File run-local.ps1
+```
+
+Open http://localhost:5173. Sign up to use it as a customer, or sign in as the local demo officer: `officer@example.com` / `Officer@123`.
+
+**With Docker and MySQL:** copy `.env.example` to `.env`, replace the values, run `docker compose up --build`, then open http://localhost:3000.
+
+## API
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/register`, `/api/auth/login` | Anyone | Get a token |
+| GET | `/api/users/me` | Signed in | Own profile |
+| GET | `/api/loans/products`, `/api/loans/quote` | Anyone | Products, EMI quote |
+| POST | `/api/loans` | Customer | Apply |
+| GET | `/api/loans/mine` | Customer | Own loans |
+| GET | `/api/loans/{id}` | Owner or officer | Details and schedule |
+| POST | `/api/loans/{id}/payments` | Owner | Pay the next instalment (demo) |
+| GET | `/api/loans?status=PENDING` | Officer | Review queue |
+| POST | `/api/loans/{id}/decision` | Officer | Approve or reject |
+
+Swagger UI: http://localhost:8081/swagger-ui.html (users) and http://localhost:8082/swagger-ui.html (loans).
+
+## Design decisions
+
+- **`BigDecimal` for money.** The last instalment absorbs rounding, so each schedule repays exactly the amount borrowed.
+- **Affordability rule.** A loan can't be approved if the customer's total EMIs would pass 50% of monthly income.
+- **Optimistic locking.** If two requests change the same loan together, one succeeds and the other gets a `409`. An instalment can't be paid twice.
+- **One database per service.** `loan-service` asks `user-service` for applicant details through Feign instead of reading its tables. If that service is down, applying returns a `503`.
+- **Each service checks the JWT itself**, so skipping the gateway doesn't skip security.
+- **Sign-up always creates a customer.** The first officer comes from configuration.
+- **Another customer's loan returns `404`**, so loan IDs can't be probed.
+
+## Tests
+
+```bash
+mvn verify                    # 22 unit and API tests
+node scripts/smoke-test.mjs   # full flow against running services
+```
+
+CI also starts the full Docker Compose stack with MySQL and runs the same flow.
+
+## Possible next steps
+
+- Refresh tokens and logout on the server
+- Late-payment fees and prepayment
+- Kafka events for loan decisions, with email notifications
+
+## License
+
+MIT

@@ -1,0 +1,27 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: loan-service
+  # H2 keeps local setup simple. The "mysql" profile is used by Docker Compose.
+  datasource:
+    url: jdbc:h2:mem:loans;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.type.preferred_instant_jdbc_type: TIMESTAMP
+eureka:
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 5
+  client:
+    registry-fetch-interval-seconds: 5
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+app:
+  # Both services share this key. Set JWT_SECRET (32+ characters) anywhere except your own machine.
+  jwt-secret: ${JWT_SECRET:local-development-only-secret-key-change-me}
