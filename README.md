@@ -11,19 +11,29 @@ Customers calculate an EMI, apply for a loan and follow its repayment schedule. 
 
 This is a learning project. The rates are samples and no real money moves.
 
+## Screenshots
+
+| Customer: approved loan and repayment schedule | Officer: all applications |
+|---|---|
+| ![Approved loan with its repayment schedule](docs/schedule.png) | ![Loan applications with their status](docs/officer.png) |
+
+The customer's notification, delivered through Kafka:
+
+![Notification that a loan was approved](docs/notification.png)
+
 ## Architecture
 
+```mermaid
+flowchart LR
+  React["React (Vite)"] --> Gateway["api-gateway :8080"]
+  Gateway --> Users["user-service :8081"] --> UsersDb[(users)]
+  Gateway --> Loans["loan-service :8082"] --> LoansDb[(loans)]
+  Gateway --> Notes["notification-service :8083"] --> NotesDb[(notifications)]
+  Loans -- "Feign: name and income" --> Users
+  Loans -- "decision event" --> Kafka{{"Kafka: loan-decisions"}} --> Notes
 ```
-React (Vite) ──▶ api-gateway :8080 ──┬──▶ user-service :8081 ──▶ users database
-                                     │         ▲
-                                     │         │ Feign (applicant's name and income)
-                                     ├──▶ loan-service :8082 ──▶ loans database
-                                     │         │ Kafka topic: loan-decisions
-                                     │         ▼
-                                     └──▶ notification-service :8083 ──▶ notifications database
 
-            discovery-server :8761 (Eureka): the services find each other here
-```
+The services find each other through `discovery-server` (Eureka, :8761).
 
 | Module | Responsibility |
 |---|---|
