@@ -1,5 +1,6 @@
 package com.thaniga.loans.loan;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
@@ -13,8 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import feign.FeignException;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -92,6 +96,19 @@ class LoanApiTest {
         decide(first, true).andExpect(status().isOk());
         decide(second, true).andExpect(status().isUnprocessableContent());
         decide(second, false).andExpect(status().isOk()).andExpect(jsonPath("$.loan.status").value("REJECTED"));
+    }
+
+    /** Two officers approve two loans of one customer at the same moment: only one may fit the income limit. */
+    @RepeatedTest(10)
+    void simultaneousApprovalsCannotPassTheIncomeLimit() throws Exception {
+        int first = applied(200000, 12);
+        int second = applied(200000, 12);
+        try (var officers = Executors.newFixedThreadPool(2)) {
+            var results = officers.invokeAll(List.of(
+                    () -> decide(first, true).andReturn().getResponse().getStatus(),
+                    () -> decide(second, true).andReturn().getResponse().getStatus()));
+            assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactlyInAnyOrder(200, 422);
+        }
     }
 
     @Test

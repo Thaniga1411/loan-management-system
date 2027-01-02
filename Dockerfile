@@ -1,4 +1,4 @@
-# One image recipe for all four Spring Boot services: pass the module name as SERVICE.
+# One image recipe for all the Spring Boot services: pass the module name as SERVICE.
 FROM maven:3.9-eclipse-temurin-21 AS build
 ARG SERVICE
 WORKDIR /src

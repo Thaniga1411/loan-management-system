@@ -72,12 +72,17 @@ public class LoanService {
 
     @Transactional
     public LoanDetail decide(Long loanId, Long officerId, DecisionRequest request) {
-        Loan loan = loans.findById(loanId).orElseThrow(LoanService::notFound);
+        var customerLoans = loans.lockAllOfSameCustomer(loanId);
+        Loan loan = customerLoans.stream().filter(l -> l.getId().equals(loanId)).findFirst()
+                .orElseThrow(LoanService::notFound);
         if (loan.getStatus() != LoanStatus.PENDING) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a pending loan can be decided");
         }
+        // Added up from the locked rows, which are always the latest, rather than with a second query.
+        BigDecimal activeEmi = customerLoans.stream().filter(l -> l.getStatus() == LoanStatus.APPROVED)
+                .map(Loan::getEmi).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal percent = percentOfIncome(activeEmi.add(loan.getEmi()), loan);
         if (request.approve()) {
-            BigDecimal percent = emiPercent(loan);
             if (percent.compareTo(MAX_EMI_PERCENT) > 0) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
                         "EMIs would be " + percent + "% of income. The limit is " + MAX_EMI_PERCENT + "%");
@@ -90,7 +95,7 @@ public class LoanService {
         var event = new LoanDecided(UUID.randomUUID().toString(), loanId, loan.getCustomerId(), loan.getType(),
                 loan.getPrincipal(), request.approve(), loan.getRemarks());
         outbox.save(new OutboxMessage(loanId.toString(), json.writeValueAsString(event)));
-        return toDetail(loan);
+        return toDetail(loan, percent);
     }
 
     /** Pays the next unpaid instalment. No money moves: this is a demo, not a payment integration. */
@@ -110,7 +115,11 @@ public class LoanService {
     }
 
     private LoanDetail toDetail(Loan loan) {
-        return new LoanDetail(LoanSummary.from(loan), loan.getPurpose(), loan.getMonthlyIncome(), emiPercent(loan),
+        return toDetail(loan, emiPercent(loan));
+    }
+
+    private static LoanDetail toDetail(Loan loan, BigDecimal emiPercent) {
+        return new LoanDetail(LoanSummary.from(loan), loan.getPurpose(), loan.getMonthlyIncome(), emiPercent,
                 loan.getDecidedAt(), loan.getRemarks(),
                 loan.getInstallments().stream().map(InstallmentView::from).toList());
     }
@@ -119,7 +128,11 @@ public class LoanService {
         BigDecimal active = loans.totalEmi(loan.getCustomerId(), LoanStatus.APPROVED);
         // An approved loan is already part of the total.
         BigDecimal total = loan.getStatus() == LoanStatus.APPROVED ? active : active.add(loan.getEmi());
-        return total.multiply(BigDecimal.valueOf(100)).divide(loan.getMonthlyIncome(), 1, RoundingMode.HALF_UP);
+        return percentOfIncome(total, loan);
+    }
+
+    private static BigDecimal percentOfIncome(BigDecimal totalEmi, Loan loan) {
+        return totalEmi.multiply(BigDecimal.valueOf(100)).divide(loan.getMonthlyIncome(), 1, RoundingMode.HALF_UP);
     }
 
     private static void checkLimits(LoanType type, BigDecimal amount, int months) {

@@ -74,15 +74,17 @@ Open http://localhost:5173. Sign up to use it as a customer, or sign in as the l
 | GET | `/api/loans?status=PENDING` | Officer | Review queue |
 | POST | `/api/loans/{id}/decision` | Officer | Approve or reject |
 
-Swagger UI: http://localhost:8081/swagger-ui.html (users) and http://localhost:8082/swagger-ui.html (loans).
+Swagger UI: http://localhost:8081/swagger-ui.html (users) http://localhost:8082/swagger-ui.html (loans) and http://localhost:8083/swagger-ui.html (notifications). To try a protected endpoint, log in through the users page, click **Authorize** and paste the token.
 
 ## Design decisions
 
 - **`BigDecimal` for money.** The last instalment absorbs rounding, so each schedule repays exactly the amount borrowed.
 - **Affordability rule.** A loan can't be approved if the customer's total EMIs would pass 50% of monthly income.
+- **The rule holds under pressure.** Approving locks all of that customer's loans first, so two officers approving two loans at the same moment can't pass the limit together. A test runs this race ten times.
 - **Optimistic locking.** If two requests change the same loan together, one succeeds and the other gets a `409`. An instalment can't be paid twice.
 - **Transactional outbox.** A decision and its event are saved in one transaction, then sent to Kafka. If Kafka is down the event waits and is sent later, so a decision is never lost.
 - **Duplicate-safe listener.** Kafka can deliver a message twice, so each event has an ID and is stored only once.
+- **Bad messages are kept, not lost.** A message that can't be processed moves to the `loan-decisions-dlt` topic, and the listener carries on with the next one.
 - **One database per service.** `loan-service` asks `user-service` for applicant details through Feign instead of reading its tables. If that service is down, applying returns a `503`.
 - **Each service checks the JWT itself**, so skipping the gateway doesn't skip security.
 - **Sign-up always creates a customer.** The first officer comes from configuration.
@@ -91,7 +93,7 @@ Swagger UI: http://localhost:8081/swagger-ui.html (users) and http://localhost:8
 ## Tests
 
 ```bash
-mvn verify                    # 24 unit, API and Kafka tests
+mvn verify                    # 26 unit, API and Kafka tests
 node scripts/smoke-test.mjs   # full flow against running services
 ```
 
@@ -102,7 +104,9 @@ CI also starts the full Docker Compose stack with MySQL and runs the same flow.
 - Refresh tokens and logout on the server
 - Late-payment fees and prepayment
 - Send the notifications by email
-- A dead-letter topic for messages that can't be read
+- Pages for the officer's loan list, which now loads every match at once
+- A limit on repeated failed logins
+- Tests for the React pages
 
 ## License
 
